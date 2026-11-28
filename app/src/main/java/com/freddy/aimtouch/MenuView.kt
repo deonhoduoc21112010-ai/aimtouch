@@ -4,7 +4,7 @@ import android.content.Context
 import android.graphics.*
 import android.view.MotionEvent
 import android.view.View
-import kotlin.math.min
+import android.view.WindowManager
 
 class MenuView(
     ctx: Context,
@@ -12,27 +12,19 @@ class MenuView(
     private val sh: Int
 ) : View(ctx) {
 
+    private val density = resources.displayMetrics.density
     private val titleH = 42f * density
     private val pad = 12f * density
-    private var menuW = 320f * density
-    private var menuH = 320f * density
+    private val menuW = 320f * density
+    private val menuH = 380f * density
 
-    private var menuX = 60f * density
-    private var menuY = 160f * density
     private var dragStartX = 0f
     private var dragStartY = 0f
-    private var dragMenuX = 0f
-    private var dragMenuY = 0f
+    private var initWinX = 0
+    private var initWinY = 0
+    private var isDragging = false
 
     private var minimized = false
-    private var selecting = false
-    private var selStartX = 0f
-    private var selStartY = 0f
-    private var selEndX = 0f
-    private var selEndY = 0f
-
-    private val density: Float
-        get() = resources.displayMetrics.density
 
     private val svc: OverlayService?
         get() = OverlayService.instance
@@ -46,47 +38,37 @@ class MenuView(
     private data class Hit(val x: Float, val y: Float, val w: Float, val h: Float)
     private val buttons = ArrayList<Hit>()
 
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val w = if (minimized) (160f * density).toInt() else menuW.toInt()
+        val h = if (minimized) titleH.toInt() else menuH.toInt()
+        setMeasuredDimension(w, h)
+    }
+
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         val s = svc ?: return
 
-        if (selecting) {
-            paint.color = 0xFFFFAA33.toInt()
-            paint.style = Paint.Style.STROKE
-            paint.strokeWidth = 2f * density
-            val x1 = min(selStartX, selEndX)
-            val y1 = min(selStartY, selEndY)
-            val x2 = maxOf(selStartX, selEndX)
-            val y2 = maxOf(selStartY, selEndY)
-            canvas.drawRect(x1, y1, x2, y2, paint)
-            paint.style = Paint.Style.FILL
-            canvas.drawText("KÉO ĐỂ CHỌN TOUCH ZONE", 20f, 60f, textPaint)
-            return
-        }
-
         if (minimized) {
-            drawRectBg(canvas, menuX, menuY, 160f * density, titleH, 0xFF1A1A1A.toInt())
-            canvas.drawText("AIM TOUCH ▸", menuX + 12f * density,
-                menuY + titleH / 2 + 5f * density, textPaint)
+            drawRectBg(canvas, 0f, 0f, 160f * density, titleH, 0xFF1A1A1A.toInt())
+            canvas.drawText("AIM TOUCH >", 12f * density, titleH / 2 + 5f * density, textPaint)
             return
         }
 
-        drawRectBg(canvas, menuX, menuY, menuW, menuH, 0xFF141414.toInt())
+        // Frame
+        drawRectBg(canvas, 0f, 0f, menuW, menuH, 0xFF141414.toInt())
         paint.style = Paint.Style.STROKE
         paint.color = 0xFF3A3A3A.toInt()
         paint.strokeWidth = 1f
-        canvas.drawRect(menuX, menuY, menuX + menuW, menuY + menuH, paint)
+        canvas.drawRect(0f, 0f, menuW, menuH, paint)
         paint.style = Paint.Style.FILL
 
-        drawRectBg(canvas, menuX, menuY, menuW, titleH, 0xFF1F1F1F.toInt())
+        // Title bar
+        drawRectBg(canvas, 0f, 0f, menuW, titleH, 0xFF1F1F1F.toInt())
         paint.color = 0xFF55BB88.toInt()
-        canvas.drawRect(menuX, menuY + titleH - 1, menuX + menuW, menuY + titleH, paint)
-        canvas.drawText("AIM TOUCH", menuX + 12f * density,
-            menuY + titleH / 2 + 6f * density, textPaint)
-        canvas.drawText("—", menuX + menuW - 54f * density,
-            menuY + titleH / 2 + 6f * density, textPaint)
-        canvas.drawText("✕", menuX + menuW - 28f * density,
-            menuY + titleH / 2 + 6f * density, textPaint)
+        canvas.drawRect(0f, titleH - 1, menuW, titleH, paint)
+        canvas.drawText("AIM TOUCH", 12f * density, titleH / 2 + 6f * density, textPaint)
+        canvas.drawText("—", menuW - 54f * density, titleH / 2 + 6f * density, textPaint)
+        canvas.drawText("✕", menuW - 28f * density, titleH / 2 + 6f * density, textPaint)
 
         rebuildLayout()
 
@@ -96,12 +78,12 @@ class MenuView(
         drawSlider(canvas, buttons[2].x, buttons[2].y, menuW - pad * 2,
             "Strength", s.strength, 0.1f, 1f)
 
-        drawBtn(canvas, buttons[3], if (selecting) "DRAWING..." else "SET TOUCH ZONE", selecting)
         val zlabel = if (s.zoneActive)
             "ZONE: ${(s.zone[2] - s.zone[0]).toInt()}x${(s.zone[3] - s.zone[1]).toInt()}"
         else "ZONE: off"
-        drawBtn(canvas, buttons[4], zlabel, s.zoneActive)
-        drawBtn(canvas, buttons[5],
+        drawBtn(canvas, buttons[3], zlabel, s.zoneActive)
+        
+        drawBtn(canvas, buttons[4],
             "Humanize: " + if (s.humanize) "ON" else "OFF", s.humanize)
     }
 
@@ -134,8 +116,8 @@ class MenuView(
 
     private fun rebuildLayout() {
         buttons.clear()
-        val bx = menuX + pad
-        var by = menuY + titleH + pad
+        val bx = pad
+        var by = titleH + pad
         val bw = menuW - pad * 2
         val bh = 34f * density
         val gap = 8f * density
@@ -144,7 +126,6 @@ class MenuView(
         buttons.add(Hit(bx, by, bw, 34f * density)); by += 34f * density
         buttons.add(Hit(bx, by, bw, 34f * density)); by += 34f * density + 4f * density
         buttons.add(Hit(bx, by, bw, bh)); by += bh + gap
-        buttons.add(Hit(bx, by, bw, bh)); by += bh + gap
         buttons.add(Hit(bx, by, bw, bh))
     }
 
@@ -152,106 +133,81 @@ class MenuView(
         val s = svc ?: return false
         val x = e.x; val y = e.y
 
-        if (selecting) {
-            when (e.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
-                    selStartX = x; selStartY = y
-                    selEndX = x;   selEndY = y
-                    invalidate(); return true
-                }
-                MotionEvent.ACTION_MOVE -> {
-                    selEndX = x; selEndY = y; invalidate(); return true
-                }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    val x1 = min(selStartX, selEndX)
-                    val y1 = min(selStartY, selEndY)
-                    val x2 = maxOf(selStartX, selEndX)
-                    val y2 = maxOf(selStartY, selEndY)
-                    if ((x2 - x1) > 30f && (y2 - y1) > 30f) {
-                        s.zone = floatArrayOf(x1, y1, x2, y2)
-                        s.zoneActive = true
-                    }
-                    selecting = false
-                    invalidate(); return true
-                }
-            }
-        }
-
-        val inMenuX = x >= menuX && x <= menuX + menuW
-        val inMenuY = y >= menuY && y <= menuY + menuH
-        
-        if (minimized) {
-            if (!(x in menuX..(menuX + 160f * density) && y in menuY..(menuY + titleH))) {
-                return false
-            }
-        } else {
-            if (!inMenuX || !inMenuY) {
-                return false
-            }
-        }
-
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 if (minimized) {
-                    if (x in menuX..(menuX + 160f * density) &&
-                        y in menuY..(menuY + titleH)) {
-                        minimized = false; invalidate()
+                    if (x in 0f..(160f * density) && y in 0f..titleH) {
+                        minimized = false; requestLayout(); invalidate()
                     }
                     return true
                 }
-                if (x in menuX..(menuX + menuW) &&
-                    y in menuY..(menuY + titleH)) {
-                    if (x >= menuX + menuW - 34f * density) {
+                if (y in 0f..titleH) {
+                    if (x >= menuW - 34f * density) {
                         context.stopService(android.content.Intent(context, OverlayService::class.java))
                         return true
                     }
-                    if (x in (menuX + menuW - 64f * density)..(menuX + menuW - 38f * density)) {
-                        minimized = true; invalidate(); return true
+                    if (x in (menuW - 64f * density)..(menuW - 38f * density)) {
+                        minimized = true; requestLayout(); invalidate(); return true
                     }
-                    dragStartX = x; dragStartY = y
-                    dragMenuX = menuX; dragMenuY = menuY
+                    // Drag start
+                    dragStartX = e.rawX; dragStartY = e.rawY
+                    val lp = this.layoutParams as WindowManager.LayoutParams
+                    initWinX = lp.x; initWinY = lp.y
+                    isDragging = true
                     return true
                 }
-                if (buttons.size >= 6) {
-                    if (hit(buttons[0], x, y)) { s.enabled = !s.enabled; invalidate(); return true }
-                    if (hit(buttons[3], x, y)) { selecting = !selecting; invalidate(); return true }
-                    if (hit(buttons[4], x, y)) {
-                        s.zoneActive = false
-                        s.zone = floatArrayOf(0f, 0f, 0f, 0f)
-                        invalidate(); return true
+                if (buttons.size >= 5) {
+                    if (hit(buttons[0], x, y)) { s.enabled = !s.enabled; s.graphicsView?.invalidate(); invalidate(); return true }
+                    if (hit(buttons[3], x, y)) { 
+                        if (s.zoneActive) {
+                            s.zoneActive = false
+                            s.zone = floatArrayOf(0f, 0f, 0f, 0f)
+                            s.graphicsView?.invalidate()
+                        } else {
+                            s.startSelection()
+                        }
+                        invalidate(); return true 
                     }
-                    if (hit(buttons[5], x, y)) { s.humanize = !s.humanize; invalidate(); return true }
-                    if (hit(buttons[1], x, y)) { updateSlider(0, x); return true }
-                    if (hit(buttons[2], x, y)) { updateSlider(1, x); return true }
+                    if (hit(buttons[4], x, y)) { s.humanize = !s.humanize; invalidate(); return true }
+                    if (hit(buttons[1], x, y)) { updateSlider(0, x, s); return true }
+                    if (hit(buttons[2], x, y)) { updateSlider(1, x, s); return true }
                 }
             }
             MotionEvent.ACTION_MOVE -> {
-                if (dragStartX != 0f || dragStartY != 0f) {
-                    menuX = (dragMenuX + (x - dragStartX))
-                        .coerceIn(0f, sw - menuW)
-                    menuY = (dragMenuY + (y - dragStartY))
-                        .coerceIn(0f, sh - menuH)
-                    invalidate(); return true
+                if (isDragging) {
+                    val dx = e.rawX - dragStartX
+                    val dy = e.rawY - dragStartY
+                    try {
+                        val wm = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+                        val lp = this.layoutParams as WindowManager.LayoutParams
+                        lp.x = initWinX + dx.toInt()
+                        lp.y = initWinY + dy.toInt()
+                        wm.updateViewLayout(this, lp)
+                    } catch (_: Exception) {}
+                    return true
                 }
-                if (buttons.size >= 6) {
-                    if (hit(buttons[1], x, y)) { updateSlider(0, x); return true }
-                    if (hit(buttons[2], x, y)) { updateSlider(1, x); return true }
+                if (buttons.size >= 5) {
+                    if (hit(buttons[1], x, y)) { updateSlider(0, x, s); return true }
+                    if (hit(buttons[2], x, y)) { updateSlider(1, x, s); return true }
                 }
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                dragStartX = 0f; dragStartY = 0f
+                isDragging = false
             }
         }
         return true
     }
 
-    private fun updateSlider(id: Int, px: Float) {
-        val s = svc ?: return
+    private fun updateSlider(id: Int, px: Float, s: OverlayService) {
         val sliderW = menuW - pad * 2
-        val bx = menuX + pad
+        val bx = pad
         val t = ((px - bx) / sliderW).coerceIn(0f, 1f)
-        if (id == 0) s.fovRadius = 40f + (500f - 40f) * t
-        else s.strength = 0.1f + (1f - 0.1f) * t
+        if (id == 0) {
+            s.fovRadius = 40f + (500f - 40f) * t
+            s.graphicsView?.invalidate()
+        } else {
+            s.strength = 0.1f + (1f - 0.1f) * t
+        }
         invalidate()
     }
 

@@ -50,22 +50,6 @@ class MenuView(
         super.onDraw(canvas)
         val s = svc ?: return
 
-        if (s.enabled) {
-            paint.style = Paint.Style.STROKE
-            paint.color = 0xFF55BB88.toInt()
-            paint.strokeWidth = 2f * density
-            canvas.drawCircle(sw / 2f, sh / 2f, s.fovRadius, paint)
-            paint.style = Paint.Style.FILL
-        }
-
-        if (s.zoneActive) {
-            paint.style = Paint.Style.STROKE
-            paint.color = 0xFFFFAA33.toInt()
-            paint.strokeWidth = 2f * density
-            canvas.drawRect(s.zone[0], s.zone[1], s.zone[2], s.zone[3], paint)
-            paint.style = Paint.Style.FILL
-        }
-
         if (selecting) {
             paint.color = 0xFFFFAA33.toInt()
             paint.style = Paint.Style.STROKE
@@ -168,7 +152,6 @@ class MenuView(
         val s = svc ?: return false
         val x = e.x; val y = e.y
 
-        // Nếu đang chọn vùng thì nhận toàn bộ sự kiện
         if (selecting) {
             when (e.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
@@ -194,17 +177,16 @@ class MenuView(
             }
         }
 
-        // Kiểm tra xem có chạm vào Menu không
         val inMenuX = x >= menuX && x <= menuX + menuW
         val inMenuY = y >= menuY && y <= menuY + menuH
         
         if (minimized) {
             if (!(x in menuX..(menuX + 160f * density) && y in menuY..(menuY + titleH))) {
-                return false // Chạm ngoài -> xuyên qua
+                return false
             }
         } else {
             if (!inMenuX || !inMenuY) {
-                return false // Chạm ngoài -> xuyên qua
+                return false
             }
         }
 

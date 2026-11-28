@@ -11,9 +11,12 @@ import android.media.ImageReader
 import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
 import android.os.*
+import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import kotlin.math.hypot
+import kotlin.math.max
+import kotlin.math.min
 
 class OverlayService : Service() {
 
@@ -26,8 +29,10 @@ class OverlayService : Service() {
     private lateinit var imageReader: ImageReader
     private var detector: Detector? = null
     
-    private var graphicsView: GraphicsView? = null
+    @Volatile var graphicsView: GraphicsView? = null
     private var menuView: MenuView? = null
+    private var selectionView: View? = null
+    
     private val handler = Handler(Looper.getMainLooper())
 
     private var screenW = 1080
@@ -58,7 +63,7 @@ class OverlayService : Service() {
 
         val wm = getSystemService(WINDOW_SERVICE) as WindowManager
 
-        // 1. Lớp phủ vẽ vòng tròn (Xuyên thấu, không chặn chạm)
+        // Lớp 1: Chỉ vẽ (Xuyên thấu, không nhận chạm)
         graphicsView = GraphicsView(this)
         val lpGraphics = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT,
@@ -71,18 +76,82 @@ class OverlayService : Service() {
         )
         try { wm.addView(graphicsView, lpGraphics) } catch (_: Throwable) {}
 
-        // 2. Lớp phủ chứa Menu (Chỉ chiếm 1 vùng nhỏ, nhận chạm)
+        // Lớp 2: Menu (Chỉ chiếm 1 vùng nhỏ, không chặn toàn màn hình)
         menuView = MenuView(this, screenW, screenH)
         val lpMenu = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.MATCH_PARENT,
-            WindowManager.LayoutParams.MATCH_PARENT,
+            (320 * density).toInt(),
+            (380 * density).toInt(),
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
-                or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
                 or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         )
+        lpMenu.gravity = android.view.Gravity.TOP or android.view.Gravity.START
+        lpMenu.x = (50 * density).toInt()
+        lpMenu.y = (150 * density).toInt()
         try { wm.addView(menuView, lpMenu) } catch (_: Throwable) {}
+    }
+
+    fun startSelection() {
+        if (selectionView != null) return
+        val sv = object : View(this) {
+            var sx = 0f; var sy = 0f; var ex = 0f; var ey = 0f
+            override fun onTouchEvent(e: MotionEvent): Boolean {
+                when (e.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        sx = e.x; sy = e.y; ex = e.x; ey = e.y
+                        invalidate(); return true
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        ex = e.x; ey = e.y
+                        invalidate(); return true
+                    }
+                    MotionEvent.ACTION_UP -> {
+                        zone[0] = min(sx, ex)
+                        zone[1] = min(sy, ey)
+                        zone[2] = max(sx, ex)
+                        zone[3] = max(sy, ey)
+                        if (zone[2] - zone[0] > 50 && zone[3] - zone[1] > 50) {
+                            zoneActive = true
+                        }
+                        stopSelection()
+                        graphicsView?.invalidate()
+                        menuView?.invalidate()
+                        return true
+                    }
+                }
+                return false
+            }
+            override fun onDraw(canvas: Canvas) {
+                super.onDraw(canvas)
+                val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+                paint.color = 0xFFFFAA33.toInt()
+                paint.style = Paint.Style.STROKE
+                paint.strokeWidth = 4f * density
+                canvas.drawRect(min(sx, ex), min(sy, ey), max(sx, ex), max(sy, ey), paint)
+                paint.style = Paint.Style.FILL
+                paint.textSize = 14f * density * resources.displayMetrics.scaledDensity
+                canvas.drawText("KÉO ĐỂ CHỌN TOUCH ZONE", 20f, 60f * density, paint)
+            }
+        }
+        val lp = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT
+        )
+        val wm = getSystemService(WINDOW_SERVICE) as WindowManager
+        try { wm.addView(sv, lp) } catch (_: Throwable) {}
+        selectionView = sv
+    }
+
+    fun stopSelection() {
+        selectionView?.let {
+            val wm = getSystemService(WINDOW_SERVICE) as WindowManager
+            try { wm.removeView(it) } catch (_: Throwable) {}
+            selectionView = null
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -123,7 +192,7 @@ class OverlayService : Service() {
     }
 
     private fun process(img: Image) {
-        if (!enabled) return
+        if (!enabled || selectionView != null) return
         val now = SystemClock.elapsedRealtime()
         if (now - lastProcess < 60) return
         lastProcess = now
@@ -195,13 +264,13 @@ class OverlayService : Service() {
         val wm = getSystemService(WINDOW_SERVICE) as WindowManager
         try { graphicsView?.let { wm.removeView(it) } } catch (_: Throwable) {}
         try { menuView?.let { wm.removeView(it) } } catch (_: Throwable) {}
+        try { selectionView?.let { wm.removeView(it) } } catch (_: Throwable) {}
         try { virtualDisplay.release() } catch (_: Throwable) {}
         try { imageReader.close() } catch (_: Throwable) {}
         try { projection.stop() } catch (_: Throwable) {}
         super.onDestroy()
     }
 
-    // Lớp vẽ vòng tròn (Không chặn chạm)
     inner class GraphicsView(context: Context) : View(context) {
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
         override fun onDraw(canvas: Canvas) {

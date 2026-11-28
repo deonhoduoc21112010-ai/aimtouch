@@ -1,6 +1,7 @@
 package com.freddy.aimtouch
 
 import android.app.*
+import android.content.Context
 import android.content.Intent
 import android.graphics.*
 import android.hardware.display.DisplayManager
@@ -10,6 +11,7 @@ import android.media.ImageReader
 import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
 import android.os.*
+import android.view.View
 import android.view.WindowManager
 import kotlin.math.hypot
 
@@ -23,6 +25,8 @@ class OverlayService : Service() {
     private lateinit var virtualDisplay: VirtualDisplay
     private lateinit var imageReader: ImageReader
     private var detector: Detector? = null
+    
+    private var graphicsView: GraphicsView? = null
     private var menuView: MenuView? = null
     private val handler = Handler(Looper.getMainLooper())
 
@@ -52,8 +56,24 @@ class OverlayService : Service() {
 
         try { detector = Detector(this) } catch (_: Throwable) {}
 
+        val wm = getSystemService(WINDOW_SERVICE) as WindowManager
+
+        // 1. Lớp phủ vẽ vòng tròn (Xuyên thấu, không chặn chạm)
+        graphicsView = GraphicsView(this)
+        val lpGraphics = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT
+        )
+        try { wm.addView(graphicsView, lpGraphics) } catch (_: Throwable) {}
+
+        // 2. Lớp phủ chứa Menu (Chỉ chiếm 1 vùng nhỏ, nhận chạm)
         menuView = MenuView(this, screenW, screenH)
-        val lp = WindowManager.LayoutParams(
+        val lpMenu = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
@@ -62,9 +82,7 @@ class OverlayService : Service() {
                 or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         )
-        try {
-            (getSystemService(WINDOW_SERVICE) as WindowManager).addView(menuView, lp)
-        } catch (_: Throwable) {}
+        try { wm.addView(menuView, lpMenu) } catch (_: Throwable) {}
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -174,12 +192,34 @@ class OverlayService : Service() {
 
     override fun onDestroy() {
         instance = null
-        try { menuView?.let {
-            (getSystemService(WINDOW_SERVICE) as WindowManager).removeView(it)
-        } } catch (_: Throwable) {}
+        val wm = getSystemService(WINDOW_SERVICE) as WindowManager
+        try { graphicsView?.let { wm.removeView(it) } } catch (_: Throwable) {}
+        try { menuView?.let { wm.removeView(it) } } catch (_: Throwable) {}
         try { virtualDisplay.release() } catch (_: Throwable) {}
         try { imageReader.close() } catch (_: Throwable) {}
         try { projection.stop() } catch (_: Throwable) {}
         super.onDestroy()
+    }
+
+    // Lớp vẽ vòng tròn (Không chặn chạm)
+    inner class GraphicsView(context: Context) : View(context) {
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            if (enabled) {
+                paint.style = Paint.Style.STROKE
+                paint.color = 0xFF55BB88.toInt()
+                paint.strokeWidth = 2f * density
+                canvas.drawCircle(screenW / 2f, screenH / 2f, fovRadius, paint)
+                paint.style = Paint.Style.FILL
+            }
+            if (zoneActive) {
+                paint.style = Paint.Style.STROKE
+                paint.color = 0xFFFFAA33.toInt()
+                paint.strokeWidth = 2f * density
+                canvas.drawRect(zone[0], zone[1], zone[2], zone[3], paint)
+                paint.style = Paint.Style.FILL
+            }
+        }
     }
 }

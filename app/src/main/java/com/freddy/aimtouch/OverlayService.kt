@@ -29,18 +29,16 @@ class OverlayService : Service() {
     private lateinit var imageReader: ImageReader
     private var detector: Detector? = null
     private var overlayView: OverlayView? = null
-    
     private val handler = Handler(Looper.getMainLooper())
 
     private var screenW = 1080
     private var screenH = 1920
     private var density = 1
-
     private var lastProcess = 0L
     private var lastTap = 0L
 
     @Volatile var enabled = false
-    @Volatile var fovRadius = 70f // Thu nhỏ mặc định lại
+    @Volatile var fovRadius = 70f
     @Volatile var strength = 0.6f
     @Volatile var swipeMs = 40L
     @Volatile var cooldown = 80L
@@ -58,8 +56,6 @@ class OverlayService : Service() {
 
         try { detector = Detector(this) } catch (_: Throwable) {}
 
-        val wm = getSystemService(WINDOW_SERVICE) as WindowManager
-
         overlayView = OverlayView(this)
         val lp = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT,
@@ -70,7 +66,9 @@ class OverlayService : Service() {
                 or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         )
-        try { wm.addView(overlayView, lp) } catch (_: Throwable) {}
+        try {
+            (getSystemService(WINDOW_SERVICE) as WindowManager).addView(overlayView, lp)
+        } catch (_: Throwable) {}
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -83,8 +81,7 @@ class OverlayService : Service() {
 
     private fun buildNotification(): Notification {
         val ch = NotificationChannel("aim", "Tool", NotificationManager.IMPORTANCE_LOW)
-        (getSystemService(NOTIFICATION_SERVICE) as NotificationManager)
-            .createNotificationChannel(ch)
+        (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).createNotificationChannel(ch)
         return Notification.Builder(this, "aim")
             .setContentTitle("Screen Tool running")
             .setSmallIcon(android.R.drawable.ic_menu_camera)
@@ -124,7 +121,6 @@ class OverlayService : Service() {
         val boxes = d.detect(bmp)
         if (boxes.isEmpty()) return
 
-        // Lấy tâm màn hình thực tế từ khung hình (hỗ trợ cả xoay dọc/ngang)
         val cx = img.width / 2f
         val cy = img.height / 2f
 
@@ -217,8 +213,6 @@ class OverlayService : Service() {
 
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
-
-            // Sử dụng width/height hiện tại của View để tự động cập nhật tâm khi xoay màn hình
             val cx = width / 2f
             val cy = height / 2f
 
@@ -271,7 +265,6 @@ class OverlayService : Service() {
             rebuildLayout()
 
             drawBtn(canvas, buttons[0], if (enabled) "AIM TOUCH: ON" else "AIM TOUCH: OFF", enabled)
-            // Đã hạ giới hạn Aim circle xuống 20-150 pixel cho nhỏ gọn
             drawSlider(canvas, buttons[1].x, buttons[1].y, menuW - pad * 2, "Aim circle", fovRadius, 20f, 150f)
             drawSlider(canvas, buttons[2].x, buttons[2].y, menuW - pad * 2, "Strength", strength, 0.1f, 1f)
 

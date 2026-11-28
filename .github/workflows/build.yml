@@ -25,11 +25,10 @@ jobs:
       - name: Setup Gradle
         uses: gradle/gradle-build-action@v3
 
-      - name: Download YOLOv8n model
+      - name: Create empty model file
         run: |
           mkdir -p app/src/main/assets
-          wget -O app/src/main/assets/yolov8n_df.tflite \
-            https://github.com/ultralytics/assets/releases/download/v8.3.0/yolov8n_int8.tflite
+          touch app/src/main/assets/yolov8n_df.tflite
 
       - name: Build Debug APK
         run: gradle assembleDebug

@@ -168,13 +168,48 @@ class MenuView(
         val s = svc ?: return false
         val x = e.x; val y = e.y
 
-        when (e.actionMasked) {
-            MotionEvent.ACTION_DOWN -> {
-                if (selecting) {
+        // Nếu đang chọn vùng thì nhận toàn bộ sự kiện
+        if (selecting) {
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
                     selStartX = x; selStartY = y
                     selEndX = x;   selEndY = y
                     invalidate(); return true
                 }
+                MotionEvent.ACTION_MOVE -> {
+                    selEndX = x; selEndY = y; invalidate(); return true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    val x1 = min(selStartX, selEndX)
+                    val y1 = min(selStartY, selEndY)
+                    val x2 = maxOf(selStartX, selEndX)
+                    val y2 = maxOf(selStartY, selEndY)
+                    if ((x2 - x1) > 30f && (y2 - y1) > 30f) {
+                        s.zone = floatArrayOf(x1, y1, x2, y2)
+                        s.zoneActive = true
+                    }
+                    selecting = false
+                    invalidate(); return true
+                }
+            }
+        }
+
+        // Kiểm tra xem có chạm vào Menu không
+        val inMenuX = x >= menuX && x <= menuX + menuW
+        val inMenuY = y >= menuY && y <= menuY + menuH
+        
+        if (minimized) {
+            if (!(x in menuX..(menuX + 160f * density) && y in menuY..(menuY + titleH))) {
+                return false // Chạm ngoài -> xuyên qua
+            }
+        } else {
+            if (!inMenuX || !inMenuY) {
+                return false // Chạm ngoài -> xuyên qua
+            }
+        }
+
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
                 if (minimized) {
                     if (x in menuX..(menuX + 160f * density) &&
                         y in menuY..(menuY + titleH)) {
@@ -209,9 +244,6 @@ class MenuView(
                 }
             }
             MotionEvent.ACTION_MOVE -> {
-                if (selecting) {
-                    selEndX = x; selEndY = y; invalidate(); return true
-                }
                 if (dragStartX != 0f || dragStartY != 0f) {
                     menuX = (dragMenuX + (x - dragStartX))
                         .coerceIn(0f, sw - menuW)
@@ -225,18 +257,6 @@ class MenuView(
                 }
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                if (selecting) {
-                    val x1 = min(selStartX, selEndX)
-                    val y1 = min(selStartY, selEndY)
-                    val x2 = maxOf(selStartX, selEndX)
-                    val y2 = maxOf(selStartY, selEndY)
-                    if ((x2 - x1) > 30f && (y2 - y1) > 30f) {
-                        s.zone = floatArrayOf(x1, y1, x2, y2)
-                        s.zoneActive = true
-                    }
-                    selecting = false
-                    invalidate(); return true
-                }
                 dragStartX = 0f; dragStartY = 0f
             }
         }

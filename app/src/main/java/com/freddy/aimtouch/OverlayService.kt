@@ -63,7 +63,6 @@ class OverlayService : Service() {
 
         val wm = getSystemService(WINDOW_SERVICE) as WindowManager
 
-        // Lớp 1: Chỉ vẽ (Xuyên thấu, không nhận chạm)
         graphicsView = GraphicsView(this)
         val lpGraphics = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT,
@@ -76,7 +75,6 @@ class OverlayService : Service() {
         )
         try { wm.addView(graphicsView, lpGraphics) } catch (_: Throwable) {}
 
-        // Lớp 2: Menu (Chỉ chiếm 1 vùng nhỏ, không chặn toàn màn hình)
         menuView = MenuView(this, screenW, screenH)
         val lpMenu = WindowManager.LayoutParams(
             (320 * density).toInt(),
@@ -205,6 +203,7 @@ class OverlayService : Service() {
         val boxes = d.detect(bmp)
         if (boxes.isEmpty()) return
 
+        // Lấy tâm màn hình thực tế từ frame (hỗ trợ cả xoay dọc/ngang)
         val cx = img.width / 2f
         val cy = img.height / 2f
 
@@ -275,11 +274,15 @@ class OverlayService : Service() {
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
+            // Dùng chiều rộng/cao hiện tại của View để vẽ chính xác khi xoay ngang
+            val cx = width / 2f
+            val cy = height / 2f
+
             if (enabled) {
                 paint.style = Paint.Style.STROKE
                 paint.color = 0xFF55BB88.toInt()
-                paint.strokeWidth = 2f * density
-                canvas.drawCircle(screenW / 2f, screenH / 2f, fovRadius, paint)
+                paint.strokeWidth = 3f * density
+                canvas.drawCircle(cx, cy, fovRadius, paint)
                 paint.style = Paint.Style.FILL
             }
             if (zoneActive) {

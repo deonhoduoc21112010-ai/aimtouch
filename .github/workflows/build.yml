@@ -33,7 +33,7 @@ jobs:
           touch app/src/main/assets/yolov8n_df.tflite
 
       - name: Build Debug APK
-        run: gradle assembleDebug
+        run: gradle :app:assembleDebug --stacktrace
 
       - name: Create Release with APK
         uses: softprops/action-gh-release@v1

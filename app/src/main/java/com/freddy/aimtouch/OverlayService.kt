@@ -24,9 +24,9 @@ class OverlayService : Service() {
         @Volatile var instance: OverlayService? = null
     }
 
-    private lateinit var projection: MediaProjection
-    private lateinit var virtualDisplay: VirtualDisplay
-    private lateinit var imageReader: ImageReader
+    private var projection: MediaProjection? = null
+    private var virtualDisplay: VirtualDisplay? = null
+    private var imageReader: ImageReader? = null
     private var detector: Detector? = null
     private var overlayView: OverlayView? = null
     private val handler = Handler(Looper.getMainLooper())
@@ -94,13 +94,13 @@ class OverlayService : Service() {
         projection = mgr.getMediaProjection(resultCode, data)
 
         imageReader = ImageReader.newInstance(screenW, screenH, PixelFormat.RGBA_8888, 3)
-        virtualDisplay = projection.createVirtualDisplay(
+        virtualDisplay = projection?.createVirtualDisplay(
             "Cap", screenW, screenH, density,
             DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
-            imageReader.surface, null, handler
+            imageReader?.surface, null, handler
         )
 
-        imageReader.setOnImageAvailableListener({ r ->
+        imageReader?.setOnImageAvailableListener({ r ->
             val img = r.acquireLatestImage() ?: return@setOnImageAvailableListener
             try { process(img) } catch (_: Throwable) {}
             img.close()
@@ -179,37 +179,45 @@ class OverlayService : Service() {
         instance = null
         val wm = getSystemService(WINDOW_SERVICE) as WindowManager
         try { overlayView?.let { wm.removeView(it) } } catch (_: Throwable) {}
-        try { virtualDisplay.release() } catch (_: Throwable) {}
-        try { imageReader.close() } catch (_: Throwable) {}
-        try { projection.stop() } catch (_: Throwable) {}
+        try { virtualDisplay?.release() } catch (_: Throwable) {}
+        try { imageReader?.close() } catch (_: Throwable) {}
+        try { projection?.stop() } catch (_: Throwable) {}
         super.onDestroy()
     }
 
+    // =========================================================
+    // GIAO DIỆN (Đã lược bỏ các class lồng nhau để chống lỗi ngoặc)
+    // =========================================================
     inner class OverlayView(context: Context) : View(context) {
-        private val density = resources.displayMetrics.density
-        private var menuX = 50f * density
-        private var menuY = 150f * density
-        private val menuW = 320f * density
-        private val menuH = 380f * density
-        private val titleH = 42f * density
-        private val pad = 12f * density
+        private val mDensity = resources.displayMetrics.density
+        private var menuX = 50f * mDensity
+        private var menuY = 150f * mDensity
+        private val menuW = 320f * mDensity
+        private val menuH = 380f * mDensity
+        private val titleH = 42f * mDensity
+        private val pad = 12f * mDensity
 
         private var isMinimized = false
         private var isDragging = false
-        private var dragStartX = 0f; private var dragStartY = 0f
-        private var initX = 0f; private var initY = 0f
+        private var dragStartX = 0f
+        private var dragStartY = 0f
+        private var initX = 0f
+        private var initY = 0f
 
         var isSelecting = false
-        private var selSX = 0f; private var selSY = 0f; private var selEX = 0f; private var selEY = 0f
+        private var selSX = 0f
+        private var selSY = 0f
+        private var selEX = 0f
+        private var selEY = 0f
 
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-        private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.WHITE
-            textSize = 14f * resources.displayMetrics.scaledDensity
-        }
+        private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val buttons = ArrayList<FloatArray>() // [x, y, w, h]
 
-        private data class Hit(val x: Float, val y: Float, val w: Float, val h: Float)
-        private val buttons = ArrayList<Hit>()
+        init {
+            textPaint.color = Color.WHITE
+            textPaint.textSize = 14f * resources.displayMetrics.scaledDensity
+        }
 
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
@@ -219,7 +227,7 @@ class OverlayService : Service() {
             if (enabled) {
                 paint.style = Paint.Style.STROKE
                 paint.color = 0xFF55BB88.toInt()
-                paint.strokeWidth = 3f * density
+                paint.strokeWidth = 3f * mDensity
                 canvas.drawCircle(cx, cy, fovRadius, paint)
                 paint.style = Paint.Style.FILL
             }
@@ -227,7 +235,7 @@ class OverlayService : Service() {
             if (zoneActive && !isSelecting) {
                 paint.style = Paint.Style.STROKE
                 paint.color = 0xFFFFAA33.toInt()
-                paint.strokeWidth = 3f * density
+                paint.strokeWidth = 3f * mDensity
                 canvas.drawRect(zone[0], zone[1], zone[2], zone[3], paint)
                 paint.style = Paint.Style.FILL
             }
@@ -235,16 +243,16 @@ class OverlayService : Service() {
             if (isSelecting) {
                 paint.color = 0xFFFFAA33.toInt()
                 paint.style = Paint.Style.STROKE
-                paint.strokeWidth = 4f * density
+                paint.strokeWidth = 4f * mDensity
                 canvas.drawRect(min(selSX, selEX), min(selSY, selEY), max(selSX, selEX), max(selSY, selEY), paint)
                 paint.style = Paint.Style.FILL
-                canvas.drawText("KÉO ĐỂ CHỌN TOUCH ZONE", 20f, 60f * density, textPaint)
+                canvas.drawText("KÉO ĐỂ CHỌN TOUCH ZONE", 20f, 60f * mDensity, textPaint)
                 return
             }
 
             if (isMinimized) {
-                drawRectBg(canvas, menuX, menuY, 160f * density, titleH, 0xFF1A1A1A.toInt())
-                canvas.drawText("AIM TOUCH >", menuX + 12f * density, menuY + titleH / 2 + 5f * density, textPaint)
+                drawRectBg(canvas, menuX, menuY, 160f * mDensity, titleH, 0xFF1A1A1A.toInt())
+                canvas.drawText("AIM TOUCH >", menuX + 12f * mDensity, menuY + titleH / 2 + 5f * mDensity, textPaint)
                 return
             }
 
@@ -258,15 +266,15 @@ class OverlayService : Service() {
             drawRectBg(canvas, menuX, menuY, menuW, titleH, 0xFF1F1F1F.toInt())
             paint.color = 0xFF55BB88.toInt()
             canvas.drawRect(menuX, menuY + titleH - 1, menuX + menuW, menuY + titleH, paint)
-            canvas.drawText("AIM TOUCH", menuX + 12f * density, menuY + titleH / 2 + 6f * density, textPaint)
-            canvas.drawText("—", menuX + menuW - 54f * density, menuY + titleH / 2 + 6f * density, textPaint)
-            canvas.drawText("✕", menuX + menuW - 28f * density, menuY + titleH / 2 + 6f * density, textPaint)
+            canvas.drawText("AIM TOUCH", menuX + 12f * mDensity, menuY + titleH / 2 + 6f * mDensity, textPaint)
+            canvas.drawText("—", menuX + menuW - 54f * mDensity, menuY + titleH / 2 + 6f * mDensity, textPaint)
+            canvas.drawText("✕", menuX + menuW - 28f * mDensity, menuY + titleH / 2 + 6f * mDensity, textPaint)
 
             rebuildLayout()
 
             drawBtn(canvas, buttons[0], if (enabled) "AIM TOUCH: ON" else "AIM TOUCH: OFF", enabled)
-            drawSlider(canvas, buttons[1].x, buttons[1].y, menuW - pad * 2, "Aim circle", fovRadius, 20f, 150f)
-            drawSlider(canvas, buttons[2].x, buttons[2].y, menuW - pad * 2, "Strength", strength, 0.1f, 1f)
+            drawSlider(canvas, buttons[1][0], buttons[1][1], menuW - pad * 2, "Aim circle", fovRadius, 20f, 150f)
+            drawSlider(canvas, buttons[2][0], buttons[2][1], menuW - pad * 2, "Strength", strength, 0.1f, 1f)
 
             val zlabel = if (zoneActive) "ZONE: ${(zone[2] - zone[0]).toInt()}x${(zone[3] - zone[1]).toInt()}" else "ZONE: off"
             drawBtn(canvas, buttons[3], zlabel, zoneActive)
@@ -278,25 +286,25 @@ class OverlayService : Service() {
             c.drawRect(x, y, x + w, y + h, paint)
         }
 
-        private fun drawBtn(c: Canvas, h: Hit, label: String, active: Boolean) {
+        private fun drawBtn(c: Canvas, h: FloatArray, label: String, active: Boolean) {
             paint.color = if (active) 0xFF33AA66.toInt() else 0xFF303030.toInt()
-            c.drawRect(h.x, h.y, h.x + h.w, h.y + h.h, paint)
+            c.drawRect(h[0], h[1], h[0] + h[2], h[1] + h[3], paint)
             paint.style = Paint.Style.STROKE
             paint.color = 0xFF101010.toInt()
-            c.drawRect(h.x, h.y, h.x + h.w, h.y + h.h, paint)
+            c.drawRect(h[0], h[1], h[0] + h[2], h[1] + h[3], paint)
             paint.style = Paint.Style.FILL
-            c.drawText(label, h.x + 8f * density, h.y + h.h / 2 + 6f * density, textPaint)
+            c.drawText(label, h[0] + 8f * mDensity, h[1] + h[3] / 2 + 6f * mDensity, textPaint)
         }
 
         private fun drawSlider(c: Canvas, x: Float, y: Float, w: Float, label: String, value: Float, minV: Float, maxV: Float) {
             c.drawText("$label: ${"%.2f".format(value)}", x, y, textPaint)
-            val ty = y + 18f * density
+            val ty = y + 18f * mDensity
             paint.color = 0xFF202020.toInt()
-            c.drawRect(x, ty, x + w, ty + 6f * density, paint)
+            c.drawRect(x, ty, x + w, ty + 6f * mDensity, paint)
             val t = ((value - minV) / (maxV - minV)).coerceIn(0f, 1f)
             paint.color = 0xFF55BB88.toInt()
-            c.drawRect(x, ty, x + w * t, ty + 6f * density, paint)
-            c.drawCircle(x + w * t, ty + 3f * density, 7f * density, paint)
+            c.drawRect(x, ty, x + w * t, ty + 6f * mDensity, paint)
+            c.drawCircle(x + w * t, ty + 3f * mDensity, 7f * mDensity, paint)
         }
 
         private fun rebuildLayout() {
@@ -304,18 +312,19 @@ class OverlayService : Service() {
             val bx = menuX + pad
             var by = menuY + titleH + pad
             val bw = menuW - pad * 2
-            val bh = 34f * density
-            val gap = 8f * density
+            val bh = 34f * mDensity
+            val gap = 8f * mDensity
 
-            buttons.add(Hit(bx, by, bw, bh)); by += bh + gap + 4f * density
-            buttons.add(Hit(bx, by, bw, 34f * density)); by += 34f * density
-            buttons.add(Hit(bx, by, bw, 34f * density)); by += 34f * density + 4f * density
-            buttons.add(Hit(bx, by, bw, bh)); by += bh + gap
-            buttons.add(Hit(bx, by, bw, bh))
+            buttons.add(floatArrayOf(bx, by, bw, bh)); by += bh + gap + 4f * mDensity
+            buttons.add(floatArrayOf(bx, by, bw, 34f * mDensity)); by += 34f * mDensity
+            buttons.add(floatArrayOf(bx, by, bw, 34f * mDensity)); by += 34f * mDensity + 4f * mDensity
+            buttons.add(floatArrayOf(bx, by, bw, bh)); by += bh + gap
+            buttons.add(floatArrayOf(bx, by, bw, bh))
         }
 
         override fun onTouchEvent(e: MotionEvent): Boolean {
-            val x = e.x; val y = e.y
+            val x = e.x
+            val y = e.y
 
             if (isSelecting) {
                 when (e.actionMasked) {
@@ -340,9 +349,9 @@ class OverlayService : Service() {
             }
 
             val inMenu = if (isMinimized) {
-                x in menuX..(menuX + 160f * density) && y in menuY..(menuY + titleH)
+                x >= menuX && x <= menuX + 160f * mDensity && y >= menuY && y <= menuY + titleH
             } else {
-                x in menuX..(menuX + menuW) && y in menuY..(menuY + menuH)
+                x >= menuX && x <= menuX + menuW && y >= menuY && y <= menuY + menuH
             }
 
             if (!inMenu) {
@@ -354,12 +363,12 @@ class OverlayService : Service() {
                     if (isMinimized) {
                         isMinimized = false; invalidate(); return true
                     }
-                    if (y in menuY..(menuY + titleH)) {
-                        if (x >= menuX + menuW - 34f * density) {
+                    if (y >= menuY && y <= menuY + titleH) {
+                        if (x >= menuX + menuW - 34f * mDensity) {
                             context.stopService(android.content.Intent(context, OverlayService::class.java))
                             return true
                         }
-                        if (x in (menuX + menuW - 64f * density)..(menuX + menuW - 38f * density)) {
+                        if (x >= menuX + menuW - 64f * mDensity && x <= menuX + menuW - 38f * mDensity) {
                             isMinimized = true; invalidate(); return true
                         }
                         isDragging = true
@@ -410,7 +419,8 @@ class OverlayService : Service() {
             invalidate()
         }
 
-        private fun hit(h: Hit, x: Float, y: Float) =
-            x >= h.x && x <= h.x + h.w && y >= h.y && y <= h.y + h.h
+        private fun hit(h: FloatArray, x: Float, y: Float): Boolean {
+            return x >= h[0] && x <= h[0] + h[2] && y >= h[1] && y <= h[1] + h[3]
+        }
     }
 }
